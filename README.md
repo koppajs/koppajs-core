@@ -234,6 +234,22 @@ expressions are not covered. Application code and script/style policies remain t
 consumer's responsibility. The core entry does not imply that an existing Vite plugin
 version emits precompiled factories automatically.
 
+### Component tree readiness
+
+Use `whenComponentTreeReady` after inserting a view to wait for the first mounts of its
+connected KoppaJS light-DOM subtree:
+
+```ts
+import { whenComponentTreeReady } from '@koppajs/koppajs-core'
+
+outlet.append(routeRoot)
+await whenComponentTreeReady(routeRoot, navigationSignal)
+```
+
+The wait includes asynchronous `mounted` hooks and discovered nested Core components. It
+rejects on initialization or first-render failure, disconnection, or abort. Unknown and
+non-Core wrappers do not block; shadow content, later updates, and paint are not awaited.
+
 The normative contract lives in
 [Component Runtime Contract](./docs/specs/component-runtime-contract.md).
 

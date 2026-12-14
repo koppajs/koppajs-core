@@ -62,6 +62,14 @@ Detailed sequence notes live in `docs/architecture/runtime-flow.md`.
   - `options`: creates `userContext` by composing methods and state and binds `this`
   - `composite`: keeps state and methods separate and avoids implicit `this` binding
 
+### Component Tree Readiness
+
+- `src/component-tree-readiness.ts`
+- Records first-mount outcomes by connected host inside Core, starting before dependencies.
+- Exposes an abortable, one-shot wait for mounted Core hosts in a connected light-DOM tree.
+  The tree wait traverses below a Core host only after its local mount completes; it does not
+  control rendering or alter `ComponentInstance.readyPromise`.
+
 ### Reactive Model
 
 - `src/model.ts`

@@ -55,6 +55,12 @@ initialization cannot continue after a disconnect/reconnect.
 8. Execute the initial render.
 9. Emit `mounted` and resolve readiness after the first successful render only.
 
+Core also tracks the connection's first-mount outcome before the first await. A caller of
+`whenComponentTreeReady` can observe that outcome even without an instance, and discover the
+host's connected light-DOM descendants once mounting finishes. Initialization failures,
+first-render failures, and lost connections terminate that wait; existing hook dispatch and
+instance readiness are unchanged (ADR 0009).
+
 The precompiled factory returns a controller synchronously. Invalid factories, non-object or
 thenable results, and factory throws fail initialization through the existing error handling;
 there is no string-script fallback or `compileCode` call on that path. Keep `script` as a

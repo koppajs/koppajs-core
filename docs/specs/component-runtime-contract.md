@@ -61,6 +61,32 @@ must not resume initialization, commit DOM, or emit `mounted` after disconnect.
 7. render the template into the host
 8. emit `mounted` and resolve readiness only after the first successful render
 
+### Component Tree Readiness
+
+The package root exports `whenComponentTreeReady(root: HTMLElement, signal?: AbortSignal): Promise<void>`.
+Call it after inserting `root` into a connected document. The root may be a Core component or a
+plain wrapper. The promise resolves once every discovered Core host in the connected light-DOM
+subtree has completed its first DOM commit and its global and own `mounted` hook dispatch. A
+previously mounted instance reused during reconnect does not mount again. The connection is
+tracked before dependency resolution and before `instance` is assigned.
+
+- Discover each Core host's children only after that host is ready. This includes children
+  created by the first template or by awaited mount work, but does not wait on temporary
+  caller DOM that the first render discards. Traverse native, unknown custom, and non-Core
+  elements as wrappers without waiting on them or for custom-element registration.
+- Reject with the original error for a discovered connection's initialization or first-render
+  failure that reaches the runtime's failure handling. The failure remains observable for that
+  connection even if the existing runtime later retries rendering. Errors the runtime already
+  logs and handles locally, including thrown or rejected lifecycle hooks, do not become fatal;
+  hook dispatch still runs to completion under its existing policy.
+- Reject if the root is detached at call time or the root or a discovered Core connection is
+  removed while waiting. A new connection does not revive an existing wait. Abort rejects with
+  `signal.reason` and stops observing; it does not cancel component initialization or rendering.
+- This is a one-shot light-DOM boundary: no shadow subtree traversal, paint or resource-loading
+  guarantee, wait for arbitrary later updates or registrations, or wait for work scheduled but
+  not awaited by hooks. `ComponentInstance.readyPromise` is unchanged and remains local to the
+  instance, with its existing success-only behavior.
+
 ### Controller Factory Contract
 
 `ComponentSource` retains required string fields `template`, `script`, and `style`.
@@ -194,6 +220,9 @@ When a component disconnects, the runtime must:
 - Ref targets identify committed nodes, including preserved native elements and custom-element hosts.
 - Removed event targets and completed teardown have no active component-owned listeners; remount binds only the fresh controller.
 - Disconnect reliably removes observers and listeners.
+- A tree wait starts before instance creation, waits for nested first mounts, ignores unknown
+  and non-Core wrappers, and rejects on runtime failure, disconnection, or abort without
+  changing the instance readiness contract.
 - Precompiled factories take precedence without calling `compileCode`, receive resolved
   dependencies and live context references, and retain existing lifecycle and teardown behavior.
 - Invalid factories, throws, and invalid or asynchronous results fail without string-script fallback.

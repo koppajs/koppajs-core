@@ -16,6 +16,17 @@ This section is intentionally empty.
 
 ---
 
+## [3.1.0] — Component Tree Readiness
+
+**2026-12-14**
+
+### Added
+
+- `whenComponentTreeReady(root, signal?)` waits for first mounts in a connected Core
+  light-DOM subtree and supports cancellation, without changing instance `readyPromise`.
+
+---
+
 ## [3.0.14] — Precompiled Controller Entry
 
 **2026-11-23**

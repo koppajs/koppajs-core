@@ -30,6 +30,7 @@ export type {
  * @public
  */
 export { logger, LogLevel } from './utils/logger'
+export { whenComponentTreeReady } from './component-tree-readiness'
 
 // --- Internal implementation below ---
 // (not exported)
