@@ -4,6 +4,10 @@ import {
   prepareEvents,
   reconcileNativeEvents,
 } from './event-handler'
+import {
+  beginComponentConnection,
+  setComponentConnectionOutcome,
+} from './component-tree-readiness'
 import { cleanupSubtree } from './global-event-cleaner'
 import { createModel } from './model'
 import { processTemplate } from './template-processor'
@@ -419,6 +423,7 @@ export function registerComponent(componentName: string, source: ComponentSource
       private _hasRendered = false
       private _slotContent?: Node[]
       private _resumeRender?: () => Promise<void>
+      private _mountCompletion?: Promise<void>
       private _releaseFirstPresentation?: () => void
       private _model?: ReturnType<typeof createModel>
       private _observerFn?: () => void
@@ -438,15 +443,17 @@ export function registerComponent(componentName: string, source: ComponentSource
         this._isDisconnected = false
         this._renderAborted = false
         this._pendingRender = null
-        if (!this._hasRendered && !this._releaseFirstPresentation) {
-          this._releaseFirstPresentation = protectFirstPresentation(this)
-        }
+        beginComponentConnection(this)
         try {
+          if (!this._hasRendered && !this._releaseFirstPresentation) {
+            this._releaseFirstPresentation = protectFirstPresentation(this)
+          }
           await this.initializeConnection(host, connectionVersion)
         } catch (error) {
           if (connectionVersion !== this._connectionVersion || this._isDisconnected)
             return
           this.releaseFirstPresentation()
+          setComponentConnectionOutcome(this, { status: 'failed', error })
           logger.errorWithContext('Error during initialization', { componentName }, error)
         }
       }
@@ -495,6 +502,11 @@ export function registerComponent(componentName: string, source: ComponentSource
 
           if (!this._hasRendered && this._resumeRender) {
             await this._resumeRender()
+          } else if (this._mountCompletion) {
+            await this._mountCompletion
+            if (connectionVersion === this._connectionVersion && !this._isDisconnected) {
+              setComponentConnectionOutcome(this, { status: 'ready' })
+            }
           }
 
           // IMPORTANT: Do not fire mounted() again on reconnect
@@ -524,7 +536,7 @@ export function registerComponent(componentName: string, source: ComponentSource
           resolvedDeps = {}
           const depEntries = Object.entries(source.deps)
           const resolvedValues = await Promise.all(
-            depEntries.map(([, importFn]) => importFn()),
+            depEntries.map(async ([, importFn]) => importFn()),
           )
           for (let i = 0; i < depEntries.length; i++) {
             resolvedDeps[depEntries[i][0]] = resolvedValues[i]
@@ -737,9 +749,7 @@ export function registerComponent(componentName: string, source: ComponentSource
             return
           }
 
-          if (!this._hasRendered && !this._releaseFirstPresentation) {
-            this._releaseFirstPresentation = protectFirstPresentation(this)
-          }
+          const isFirstRender = !this._hasRendered
           isRendering = true
           const renderConnectionVersion = this._connectionVersion
           this._renderAborted = false
@@ -749,6 +759,9 @@ export function registerComponent(componentName: string, source: ComponentSource
           }
 
           try {
+            if (isFirstRender && !this._releaseFirstPresentation) {
+              this._releaseFirstPresentation = protectFirstPresentation(this)
+            }
             const container = clonedTemplate.content.cloneNode(true) as DocumentFragment
 
             // Generated template wrappers must never become new caller slot content.
@@ -805,9 +818,6 @@ export function registerComponent(componentName: string, source: ComponentSource
               configurable: true,
               enumerable: false,
             })
-
-            // A successful DOM commit distinguishes first render from updates.
-            const isFirstRender = !this._hasRendered
 
             await hookEmit(
               'global',
@@ -889,6 +899,14 @@ export function registerComponent(componentName: string, source: ComponentSource
                 lastRenderedStateVersion
             }
           } catch (error) {
+            if (
+              isFirstRender &&
+              this._model === model &&
+              renderConnectionVersion === this._connectionVersion &&
+              !this._isDisconnected
+            ) {
+              setComponentConnectionOutcome(this, { status: 'failed', error })
+            }
             if (this._model === model) this.releaseFirstPresentation()
             logger.errorWithContext('Error during render', { componentName }, error)
             return
@@ -931,10 +949,12 @@ export function registerComponent(componentName: string, source: ComponentSource
               if (this._isDisconnected || this._model !== model) return
               await hookEmit(lifecycleRegistry, 'mounted')
             })()
+            this._mountCompletion = mountPromise
           }
           await mountPromise
           if (this._isDisconnected || this._model !== model) return
           ready.resolve()
+          setComponentConnectionOutcome(this, { status: 'ready' })
         }
 
         /**
@@ -1019,6 +1039,7 @@ export function registerComponent(componentName: string, source: ComponentSource
         this._isDisconnected = true
         this._renderAborted = true
         this._pendingRender = null
+        setComponentConnectionOutcome(this, { status: 'disconnected' })
         this.releaseFirstPresentation()
         connectedHosts.delete(this)
         if (connectedHosts.size === 0) {
@@ -1067,6 +1088,7 @@ export function registerComponent(componentName: string, source: ComponentSource
         this._model = undefined
         this._observerFn = undefined
         this._resumeRender = undefined
+        this._mountCompletion = undefined
         this._eventCleanup = null
         host.instance = undefined
       }

@@ -68,6 +68,7 @@ after(() => {
 const assertions = `
 assert.equal(typeof Core, 'function', 'Core must be a function');
 assert.equal(typeof Core.take, 'function', 'Core.take must be a function');
+assert.equal(typeof whenComponentTreeReady, 'function');
 assert.equal(typeof globalThis.document, 'undefined');
 assert.equal(typeof globalThis.HTMLElement, 'undefined');
 `
@@ -76,12 +77,12 @@ for (const [filename, source] of [
   [
     'consumer.mjs',
     `import assert from 'node:assert/strict';
-import { Core } from '@koppajs/koppajs-core';`,
+import { Core, whenComponentTreeReady } from '@koppajs/koppajs-core';`,
   ],
   [
     'consumer.cjs',
     `const assert = require('node:assert/strict');
-const { Core } = require('@koppajs/koppajs-core');`,
+const { Core, whenComponentTreeReady } = require('@koppajs/koppajs-core');`,
   ],
 ]) {
   test(`packed package exposes Core in ${filename} on ${process.version}`, () => {
@@ -99,7 +100,7 @@ test(`packed legacy main exposes Core on ${process.version}`, () => {
   writeFileSync(
     entry,
     `const assert = require('node:assert/strict');
-const { Core } = require(${JSON.stringify(path.resolve(installedPackage, manifest.main))});
+const { Core, whenComponentTreeReady } = require(${JSON.stringify(path.resolve(installedPackage, manifest.main))});
 ${assertions}`,
   )
   run(process.execPath, [entry], consumer)
@@ -110,8 +111,8 @@ for (const format of ['mjs', 'cjs']) {
     const entry = path.join(consumer, `mount.${format}`)
     const load =
       format === 'mjs'
-        ? "const { Core } = await import('@koppajs/koppajs-core');"
-        : "const { Core } = require('@koppajs/koppajs-core');"
+        ? "const { Core, whenComponentTreeReady } = await import('@koppajs/koppajs-core');"
+        : "const { Core, whenComponentTreeReady } = require('@koppajs/koppajs-core');"
     writeFileSync(
       entry,
       `
@@ -163,8 +164,9 @@ ${format === 'mjs' ? "import assert from 'node:assert/strict';" : "const assert 
   const legacy = document.createElement('packed-legacy');
   try {
     document.body.append(host, legacy);
-    await waitFor(() => host.querySelector('button')?.textContent === '7'
-      && legacy.querySelector('p')?.textContent === 'legacy works');
+    await Promise.all([whenComponentTreeReady(host), whenComponentTreeReady(legacy)]);
+    assert.equal(host.querySelector('button')?.textContent, '7');
+    assert.equal(legacy.querySelector('p')?.textContent, 'legacy works');
     await host.instance.readyPromise;
     assert.equal(calls, 1);
     assert.equal(host.instance.$refs.action, host.querySelector('button'));
@@ -192,7 +194,7 @@ test('packed declarations expose a typed synchronous controller factory', () => 
   writeFileSync(
     entry,
     `
-import { Core, type ComponentSource, type ComponentContext,
+import { Core, whenComponentTreeReady, type ComponentSource, type ComponentContext,
   type ComponentController, type CompiledScript } from '@koppajs/koppajs-core';
 const factory: CompiledScript = (context, deps) => {
   const typedContext: ComponentContext = context;
@@ -205,6 +207,9 @@ const component: ComponentSource = {
   template: '<p>ready</p>', script: '', style: '', compiledScript: factory,
 };
 Core.take(component, 'typed-component');
+const readiness: Promise<void> = whenComponentTreeReady(document.body, new AbortController().signal);
+// @ts-expect-error Tree roots must be HTMLElements.
+whenComponentTreeReady(document);
 const legacyComponent: ComponentSource = {
   template: '<p>legacy</p>', script: '({ state: {} })', style: '',
 };

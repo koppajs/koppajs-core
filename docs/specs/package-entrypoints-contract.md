@@ -17,8 +17,8 @@ through native Node ESM and CommonJS resolution on Node.js >= 22.
   `exports.require` to `dist/index.cjs`. The `.cjs` extension explicitly selects
   CommonJS even inside a module package scope.
 - Legacy `main` points to the same CommonJS file; `module` retains the ESM path.
-- Both entrypoints expose `Core` and `Core.take` as functions without requiring
-  browser globals merely to load the package.
+- Both entrypoints expose `Core`, `Core.take`, and `whenComponentTreeReady` as
+  functions without requiring browser globals merely to load the package.
 - Build output and package metadata must agree. Ordinary packing rebuilds the
   output via `prepack`; package tests pack an already freshly built tree with
   lifecycle scripts disabled to avoid recursive builds.
@@ -43,7 +43,8 @@ through native Node ESM and CommonJS resolution on Node.js >= 22.
 
 - A real local tarball installs offline in an isolated consumer directory.
 - Native ESM, native CommonJS and direct legacy-main consumers each observe
-  `typeof Core === 'function'` and `typeof Core.take === 'function'`.
+  `typeof Core === 'function'`, `typeof Core.take === 'function'`, and
+  `typeof whenComponentTreeReady === 'function'`.
 - The same consumer checks pass in the Node 22 and Node 24 CI matrix.
 - Packaging checks run before release publication; no version bump or release is
   implied by running local validation.
